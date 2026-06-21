@@ -1,0 +1,7 @@
+{
+  "name": "pruebaTodo",
+  "integrations": {
+    "capacitor": {}
+  },
+  "type": "angular"
+}
