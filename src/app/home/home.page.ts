@@ -1,102 +1,102 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { AlertController } from '@ionic/angular';
-import { AngularFireRemoteConfig } from '@angular/fire/compat/remote-config';
-
-interface Category {
-  id: number;
-  name: string;
-}
-
-interface Task {
-  id: number;
-  title: string;
-  completed: boolean;
-  categoryId: number | null;
-}
+import { BehaviorSubject, combineLatest, map } from 'rxjs';
+import { TaskService } from '../services/task.service';
+import { CategoryService } from '../services/category.service';
+import { RemoteConfigService } from '../services/remote-config.service';
 
 @Component({
   selector: 'app-home',
   templateUrl: 'home.page.html',
   styleUrls: ['home.page.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false,
 })
 export class HomePage implements OnInit {
-  newTask: string = '';
-  newCategory: string = '';
-
-  tasks: Task[] = [];
-  categories: Category[] = [];
-
+  newTaskTitle = '';
+  newCategoryName = '';
   selectedCategoryId: number | null = null;
-  filterCategoryId: number | 'all' = 'all';
 
-  categoriesEnabled = true;
+  private filterCategoryIdSubject = new BehaviorSubject<number | 'all'>('all');
+  filterCategoryId$ = this.filterCategoryIdSubject.asObservable();
+
+  categoriesEnabled$ = this.remoteConfig.categoriesEnabled$;
+  categories$ = this.categoryService.categories$;
+
+  tasks$ = combineLatest([
+    this.taskService.tasks$,
+    this.categoryService.categories$,
+    this.categoriesEnabled$,
+    this.filterCategoryId$
+  ]).pipe(
+    map(([tasks, categories, categoriesEnabled, filterCategoryId]) => {
+      let filteredTasks = tasks;
+
+      if (categoriesEnabled && filterCategoryId !== 'all') {
+        filteredTasks = tasks.filter(task => task.categoryId === filterCategoryId);
+      }
+
+      return filteredTasks.map(task => {
+        const category = categories.find(category => category.id === task.categoryId);
+        return {
+          ...task,
+          categoryName: category ? category.name : 'Sin categoría'
+        };
+      });
+    })
+  );
 
   constructor(
-    private alertController: AlertController,
-    private remoteConfig: AngularFireRemoteConfig
+    private taskService: TaskService,
+    private categoryService: CategoryService,
+    private remoteConfig: RemoteConfigService,
+    private alertController: AlertController
   ) {}
 
-  async ngOnInit() {
-    this.loadTasks();
-    this.loadCategories();
-    await this.loadRemoteConfig();
-  }
-
-  async loadRemoteConfig() {
-    try {
-      await this.remoteConfig.fetchAndActivate();
-      this.categoriesEnabled = await this.remoteConfig.getBoolean('feature_categories_enabled');
-    } catch (error) {
-      console.error('Remote Config error:', error);
-      this.categoriesEnabled = true;
-    }
+  ngOnInit() {
+    this.remoteConfig.initialize();
   }
 
   addTask() {
-    const title = this.newTask.trim();
+    const title = this.newTaskTitle.trim();
     if (!title) return;
 
-    const task: Task = {
+    this.taskService.addTask({
       id: Date.now(),
       title,
       completed: false,
-      categoryId: this.categoriesEnabled ? this.selectedCategoryId : null,
-    };
+      categoryId: this.selectedCategoryId,
+      createdAt: new Date()
+    });
 
-    this.tasks.unshift(task);
-    this.newTask = '';
+    this.newTaskTitle = '';
     this.selectedCategoryId = null;
-    this.saveTasks();
   }
 
-  toggleTask(task: Task) {
-    task.completed = !task.completed;
-    this.saveTasks();
+  toggleTask(id: number) {
+    this.taskService.toggleTask(id);
   }
 
   deleteTask(id: number) {
-    this.tasks = this.tasks.filter(task => task.id !== id);
-    this.saveTasks();
+    this.taskService.deleteTask(id);
   }
 
   addCategory() {
-    const name = this.newCategory.trim();
+    const name = this.newCategoryName.trim();
     if (!name) return;
 
-    const category: Category = {
+    this.categoryService.addCategory({
       id: Date.now(),
       name,
-    };
+      createdAt: new Date()
+    });
 
-    this.categories.push(category);
-    this.newCategory = '';
-    this.saveCategories();
+    this.newCategoryName = '';
   }
 
-  async editCategory(category: Category) {
+  async editCategory(category: any) {
     const alert = await this.alertController.create({
-      header: 'Editar Categoría',
+      header: 'Editar categoría',
       inputs: [
         {
           name: 'name',
@@ -106,14 +106,24 @@ export class HomePage implements OnInit {
         }
       ],
       buttons: [
-        { text: 'Cancelar', role: 'cancel' },
+        {
+          text: 'Cancelar',
+          role: 'cancel'
+        },
         {
           text: 'Guardar',
           handler: (data) => {
-            if (data.name.trim()) {
-              category.name = data.name.trim();
-              this.saveCategories();
+            const updatedName = data.name?.trim();
+            if (!updatedName) {
+              return false;
             }
+
+            this.categoryService.updateCategory({
+              ...category,
+              name: updatedName
+            });
+
+            return true;
           }
         }
       ]
@@ -123,51 +133,16 @@ export class HomePage implements OnInit {
   }
 
   deleteCategory(id: number) {
-    this.categories = this.categories.filter(category => category.id !== id);
-
-    this.tasks = this.tasks.map(task => {
-      if (task.categoryId === id) {
-        return { ...task, categoryId: null };
-      }
-      return task;
-    });
-
-    this.saveCategories();
-    this.saveTasks();
+    this.categoryService.deleteCategory(id);
+    this.taskService.removeCategoryFromTasks(id);
+    this.filterCategoryIdSubject.next('all');
   }
 
-  getCategoryName(categoryId: number | null): string {
-    if (categoryId === null) return 'Sin categoría';
-    const category = this.categories.find(c => c.id === categoryId);
-    return category ? category.name : 'Sin categoría';
+  onFilterChange(value: number | 'all') {
+    this.filterCategoryIdSubject.next(value);
   }
 
-  get filteredTasks(): Task[] {
-    if (this.filterCategoryId === 'all') {
-      return this.tasks;
-    }
-    return this.tasks.filter(task => task.categoryId === this.filterCategoryId);
-  }
-
-  saveTasks() {
-    localStorage.setItem('tasks', JSON.stringify(this.tasks));
-  }
-
-  loadTasks() {
-    const data = localStorage.getItem('tasks');
-    if (data) {
-      this.tasks = JSON.parse(data);
-    }
-  }
-
-  saveCategories() {
-    localStorage.setItem('categories', JSON.stringify(this.categories));
-  }
-
-  loadCategories() {
-    const data = localStorage.getItem('categories');
-    if (data) {
-      this.categories = JSON.parse(data);
-    }
+  trackById(index: number, item: any) {
+    return item.id;
   }
 }

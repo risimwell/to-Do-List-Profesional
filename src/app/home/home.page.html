@@ -1,33 +1,32 @@
 <ion-header [translucent]="true">
   <ion-toolbar color="primary">
-    <ion-title>To-Do List</ion-title>
+    <ion-title>To-Do List Profesional</ion-title>
   </ion-toolbar>
 </ion-header>
 
 <ion-content [fullscreen]="true" class="ion-padding">
   <div class="todo-container">
 
-    <h2>Tareas</h2>
+    <h2>Nueva tarea</h2>
 
     <ion-item>
       <ion-input
-        [(ngModel)]="newTask"
+        [(ngModel)]="newTaskTitle"
         placeholder="Escribe una tarea"
       ></ion-input>
     </ion-item>
 
-    <ion-item *ngIf="categoriesEnabled">
+    <ion-item *ngIf="categoriesEnabled$ | async">
       <ion-select
         [(ngModel)]="selectedCategoryId"
-        interface="popover"
         placeholder="Selecciona categoría"
       >
         <ion-select-option [value]="null">Sin categoría</ion-select-option>
         <ion-select-option
-          *ngFor="let category of categories"
-          [value]="category.id"
+          *ngFor="let cat of categories$ | async; trackBy: trackById"
+          [value]="cat.id"
         >
-          {{ category.name }}
+          {{ cat.name }}
         </ion-select-option>
       </ion-select>
     </ion-item>
@@ -36,12 +35,12 @@
       Agregar tarea
     </ion-button>
 
-    <div *ngIf="categoriesEnabled">
+    <div *ngIf="categoriesEnabled$ | async">
       <h2>Categorías</h2>
 
       <ion-item>
         <ion-input
-          [(ngModel)]="newCategory"
+          [(ngModel)]="newCategoryName"
           placeholder="Nueva categoría"
         ></ion-input>
         <ion-button slot="end" (click)="addCategory()">
@@ -49,15 +48,15 @@
         </ion-button>
       </ion-item>
 
-      <ion-list *ngIf="categories.length > 0">
-        <ion-item *ngFor="let category of categories">
-          <ion-label>{{ category.name }}</ion-label>
+      <ion-list>
+        <ion-item *ngFor="let cat of categories$ | async; trackBy: trackById">
+          <ion-label>{{ cat.name }}</ion-label>
 
           <ion-button
             color="warning"
             fill="clear"
             slot="end"
-            (click)="editCategory(category)"
+            (click)="editCategory(cat)"
           >
             Editar
           </ion-button>
@@ -66,7 +65,7 @@
             color="danger"
             fill="clear"
             slot="end"
-            (click)="deleteCategory(category.id)"
+            (click)="deleteCategory(cat.id)"
           >
             Eliminar
           </ion-button>
@@ -77,31 +76,34 @@
 
       <ion-item>
         <ion-select
-          [(ngModel)]="filterCategoryId"
-          interface="popover"
+          [ngModel]="filterCategoryId$ | async"
+          (ngModelChange)="onFilterChange($event)"
+          placeholder="Filtrar por categoría"
         >
           <ion-select-option value="all">Todas</ion-select-option>
           <ion-select-option
-            *ngFor="let category of categories"
-            [value]="category.id"
+            *ngFor="let cat of categories$ | async; trackBy: trackById"
+            [value]="cat.id"
           >
-            {{ category.name }}
+            {{ cat.name }}
           </ion-select-option>
         </ion-select>
       </ion-item>
     </div>
 
-    <ion-list *ngIf="filteredTasks.length > 0">
-      <ion-item *ngFor="let task of filteredTasks">
+    <h2>Tareas</h2>
+
+    <ion-list *ngIf="tasks$ | async as tasks">
+      <ion-item *ngFor="let task of tasks; trackBy: trackById">
         <ion-checkbox
           slot="start"
           [checked]="task.completed"
-          (ionChange)="toggleTask(task)"
+          (ionChange)="toggleTask(task.id)"
         ></ion-checkbox>
 
         <ion-label [class.completed]="task.completed">
           <h3>{{ task.title }}</h3>
-          <p>{{ getCategoryName(task.categoryId) }}</p>
+          <p>{{ task.categoryName }}</p>
         </ion-label>
 
         <ion-button
@@ -113,11 +115,11 @@
           Eliminar
         </ion-button>
       </ion-item>
-    </ion-list>
 
-    <div class="empty-state" *ngIf="filteredTasks.length === 0">
-      <p>No hay tareas para mostrar.</p>
-    </div>
+      <ion-item *ngIf="tasks.length === 0">
+        <ion-label>No hay tareas para mostrar.</ion-label>
+      </ion-item>
+    </ion-list>
 
   </div>
 </ion-content>
